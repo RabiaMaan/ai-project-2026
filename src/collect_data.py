@@ -51,13 +51,14 @@ def main():
             done, t = False, 0
             while not done:
                 ttc, gap = front_ttc(env)
+                speed = float(env.unwrapped.vehicle.speed)  # before the action, like TTC
                 q = q_values(model, obs)
                 action = int(np.argmax(q))  # greedy action, same as model.predict
                 flat = np.asarray(obs, dtype=np.float32).reshape(-1)
                 next_obs, reward, terminated, truncated, info = env.step(action)
                 rows.append([args.seed, label, density, ep, t, action, ttc, gap,
                              float(reward), bool(info.get("crashed", False)),
-                             float(env.unwrapped.vehicle.speed), *q, *flat])
+                             speed, *q, *flat])
                 obs, done, t = next_obs, terminated or truncated, t + 1
         env.close()
         print(f"seed {args.seed} density {label}: {args.episodes} episodes done "

@@ -1,22 +1,22 @@
 |--- veh1_y <= 0.10
-|   |--- veh2_x <= 0.11
-|   |   |--- veh2_y <= -0.09
+|   |--- veh2_y <= -0.66
+|   |   |--- veh1_vx <= -0.03
 |   |   |   |--- class: LANE_RIGHT
-|   |   |--- veh2_y >  -0.09
+|   |   |--- veh1_vx >  -0.03
+|   |   |   |--- class: IDLE
+|   |--- veh2_y >  -0.66
+|   |   |--- veh2_x <= 0.04
 |   |   |   |--- class: SLOWER
-|   |--- veh2_x >  0.11
-|   |   |--- veh2_x <= 0.13
-|   |   |   |--- class: LANE_RIGHT
-|   |   |--- veh2_x >  0.13
+|   |   |--- veh2_x >  0.04
 |   |   |   |--- class: LANE_RIGHT
 |--- veh1_y >  0.10
-|   |--- veh2_y <= 0.27
-|   |   |--- veh3_x <= 0.16
+|   |--- veh4_x <= 0.24
+|   |   |--- veh2_y <= -0.07
 |   |   |   |--- class: SLOWER
-|   |   |--- veh3_x >  0.16
+|   |   |--- veh2_y >  -0.07
+|   |   |   |--- class: SLOWER
+|   |--- veh4_x >  0.24
+|   |   |--- veh1_x <= 0.02
 |   |   |   |--- class: LANE_LEFT
-|   |--- veh2_y >  0.27
-|   |   |--- veh2_x <= 0.14
+|   |   |--- veh1_x >  0.02
 |   |   |   |--- class: IDLE
-|   |   |--- veh2_x >  0.14
-|   |   |   |--- class: FASTER

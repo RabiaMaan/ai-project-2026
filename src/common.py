@@ -3,6 +3,7 @@ import math
 
 import gymnasium as gym
 import highway_env  # noqa: F401  (importing registers the highway environments)
+import numpy as np
 
 from config import ENV_ID
 
@@ -12,6 +13,23 @@ def make_env(density: float = 1.0, render_mode=None):
     env = gym.make(ENV_ID, render_mode=render_mode)
     env.unwrapped.config.update({"vehicles_density": density})
     return env
+
+
+class RandomDensity(gym.Wrapper):
+    """Pick a new traffic density at the start of every episode.
+
+    Used for training only. An agent trained at one density meets unfamiliar
+    situations at the others; mixing densities removes that mismatch.
+    """
+
+    def __init__(self, env, densities, seed: int):
+        super().__init__(env)
+        self.densities = [float(d) for d in densities]
+        self.rng = np.random.default_rng(seed)
+
+    def reset(self, **kwargs):
+        self.env.unwrapped.config["vehicles_density"] = float(self.rng.choice(self.densities))
+        return self.env.reset(**kwargs)
 
 
 def front_ttc(env) -> tuple[float, float]:

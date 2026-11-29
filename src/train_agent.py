@@ -8,6 +8,9 @@ same Q-learning rule from the course:
     Q(s,a) <- Q(s,a) + alpha * [ r + gamma * max_a' Q(s',a') - Q(s,a) ]
 
 Hyperparameters follow the DQN example in the highway-env documentation.
+Each training episode uses a traffic density drawn at random from the three
+levels the agent is later observed at. The agent is saved every few thousand
+steps, because DQN can get worse as well as better during training.
 
 Usage:  python src/train_agent.py --seed 0
 """
@@ -16,10 +19,11 @@ import time
 
 import torch
 from stable_baselines3 import DQN
+from stable_baselines3.common.callbacks import CheckpointCallback
 from stable_baselines3.common.utils import set_random_seed
 
-from common import make_env
-from config import MODELS_DIR, TRAIN_TIMESTEPS
+from common import RandomDensity, make_env
+from config import CHECKPOINT_EVERY, DENSITIES, MODELS_DIR, TRAIN_TIMESTEPS
 
 
 def main():
@@ -30,7 +34,7 @@ def main():
 
     torch.set_num_threads(2)  # several seeds train side by side on one laptop
     set_random_seed(args.seed)
-    env = make_env(density=1.0)
+    env = RandomDensity(make_env(), DENSITIES.values(), seed=args.seed)
     env.reset(seed=args.seed)
 
     model = DQN(
@@ -45,17 +49,20 @@ def main():
         train_freq=1,
         gradient_steps=1,
         target_update_interval=50,
-        exploration_fraction=0.7,
+        exploration_fraction=0.5,   # explore for the first half, then exploit
         seed=args.seed,
         verbose=0,
     )
-    start = time.time()
-    model.learn(total_timesteps=args.timesteps, log_interval=50)
     MODELS_DIR.mkdir(exist_ok=True)
-    path = MODELS_DIR / f"dqn_seed{args.seed}"
-    model.save(path)
+    checkpoints = CheckpointCallback(save_freq=CHECKPOINT_EVERY,
+                                     save_path=str(MODELS_DIR / "checkpoints"),
+                                     name_prefix=f"dqn_seed{args.seed}")
+    start = time.time()
+    model.learn(total_timesteps=args.timesteps, callback=checkpoints)
+    # No "final" model is saved here: evaluate_agent.py picks the best
+    # checkpoint on validation episodes and stores it as dqn_seed<seed>.zip.
     print(f"seed {args.seed}: trained {args.timesteps} steps in "
-          f"{(time.time() - start) / 60:.1f} min -> {path}.zip")
+          f"{(time.time() - start) / 60:.1f} min, checkpoints in {MODELS_DIR / 'checkpoints'}")
 
 
 if __name__ == "__main__":

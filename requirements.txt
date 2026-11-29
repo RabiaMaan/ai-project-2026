@@ -1,8 +1,9 @@
-gymnasium
-highway-env
-stable-baselines3
-torch
-numpy
-pandas
-scikit-learn
-matplotlib
+# Versions the results were produced with (Python 3.11.9, Windows 10).
+gymnasium==1.4.0
+highway-env==1.12.1
+stable-baselines3==2.9.2
+torch==2.15.0
+numpy==1.26.4
+pandas==2.2.2
+scikit-learn==1.5.1
+matplotlib==3.11.2
