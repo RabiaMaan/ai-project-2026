@@ -18,6 +18,7 @@ SERIES = [
     ("event_fid", "Event-level fidelity (measured)", "tab:red", "D"),
 ]
 METHOD_LABELS = {"majority": "Most common\naction", "tree": "Tree",
+                 "tree_readable": "Tree, readable\nfeatures",
                  "tree_qweighted": "Tree,\nQ-weighted",
                  "tree_prev_action": "Tree +\nprevious action"}
 

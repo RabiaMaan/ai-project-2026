@@ -1,0 +1,22 @@
+|--- ttc_ahead_s <= 22.7
+|   |--- gap_ahead_m <= 44.2
+|   |   |--- speed_mps <= 20.0
+|   |   |   |--- class: SLOWER
+|   |   |--- speed_mps >  20.0
+|   |   |   |--- class: SLOWER
+|   |--- gap_ahead_m >  44.2
+|   |   |--- ttc_left_s <= 7.9
+|   |   |   |--- class: SLOWER
+|   |   |--- ttc_left_s >  7.9
+|   |   |   |--- class: FASTER
+|--- ttc_ahead_s >  22.7
+|   |--- ttc_left_s <= 10.6
+|   |   |--- gap_ahead_m <= 41.4
+|   |   |   |--- class: SLOWER
+|   |   |--- gap_ahead_m >  41.4
+|   |   |   |--- class: SLOWER
+|   |--- ttc_left_s >  10.6
+|   |   |--- closing_right_mps <= 1.1
+|   |   |   |--- class: IDLE
+|   |   |--- closing_right_mps >  1.1
+|   |   |   |--- class: SLOWER

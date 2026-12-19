@@ -206,7 +206,9 @@ class SplitAndExplainerTest(unittest.TestCase):
 
     def test_trees_recover_a_simple_rule(self):
         y = self.test["action"].values
-        for method in analyze.TREE_METHODS:
+        # "tree_readable" is left out: this toy data is random noise, not
+        # traffic, so its readable features carry no meaning.
+        for method in ["tree", "tree_qweighted", "tree_prev_action"]:
             model = analyze.fit_explainer(method, 2, self.train, seed=0)
             X = self.test[analyze.feature_columns(method)].values
             self.assertGreater((model.predict(X) == y).mean(), 0.97, method)
@@ -247,6 +249,124 @@ class SplitAndExplainerTest(unittest.TestCase):
     def test_unknown_method_is_rejected(self):
         with self.assertRaises(ValueError):
             analyze.fit_explainer("nonsense", 2, self.train, seed=0)
+
+
+def observation_row(ego_y, ego_vx, vehicles):
+    """One recorded step; vehicles = list of (presence, x, y, vx) for veh1-4."""
+    row = {name: 0.0 for name in FEATURE_NAMES}
+    row.update({"ego_presence": 1.0, "ego_y": ego_y, "ego_vx": ego_vx})
+    for i, (presence, x, y, vx) in enumerate(vehicles, start=1):
+        row.update({f"veh{i}_presence": presence, f"veh{i}_x": x,
+                    f"veh{i}_y": y, f"veh{i}_vx": vx})
+    return row
+
+
+class ReadableFeaturesTest(unittest.TestCase):
+    def setUp(self):
+        from features import readable_features
+        third = 1 / 3
+        rows = [
+            # Middle lane at 25 m/s. Car 20 m ahead and 5 m/s slower; faster
+            # car 40 m ahead on the left; car beside us on the right.
+            observation_row(third, 25 / 80, [(1, 0.10, 0.0, -5 / 80), (1, 0.20, -third, 4 / 80),
+                                             (1, -0.02, third, 0.0), (0, 0.0, 0.0, 0.0)]),
+            # Leftmost lane, nobody around.
+            observation_row(0.0, 20 / 80, [(0, 0, 0, 0)] * 4),
+        ]
+        self.f = readable_features(pd.DataFrame(rows))
+
+    def test_ego_speed_and_lane(self):
+        self.assertAlmostEqual(self.f["speed_mps"][0], 25.0)
+        self.assertEqual(self.f["lane_index"][0], 1)
+        self.assertEqual((self.f["left_lane_exists"][0], self.f["right_lane_exists"][0]), (1, 1))
+        self.assertEqual((self.f["left_lane_exists"][1], self.f["right_lane_exists"][1]), (0, 1))
+
+    def test_car_ahead(self):
+        self.assertAlmostEqual(self.f["gap_ahead_m"][0], 15.0)       # 20 m minus car length
+        self.assertAlmostEqual(self.f["closing_ahead_mps"][0], 5.0)
+        self.assertAlmostEqual(self.f["ttc_ahead_s"][0], 3.0)
+
+    def test_faster_car_on_the_left_has_no_collision_time(self):
+        self.assertAlmostEqual(self.f["gap_left_m"][0], 35.0)
+        self.assertAlmostEqual(self.f["closing_left_mps"][0], -4.0)
+        self.assertEqual(self.f["ttc_left_s"][0], 99.0)
+        self.assertEqual(self.f["left_alongside"][0], 0)
+
+    def test_car_alongside_on_the_right(self):
+        self.assertEqual(self.f["right_alongside"][0], 1)
+        self.assertEqual(self.f["gap_right_m"][0], 200.0)             # none in front
+
+    def test_empty_road_defaults(self):
+        for lane in ["ahead", "left", "right"]:
+            self.assertEqual(self.f[f"gap_{lane}_m"][1], 200.0)
+            self.assertEqual(self.f[f"ttc_{lane}_s"][1], 99.0)
+
+    def test_ttc_feature_agrees_with_recorded_ttc_on_real_data(self):
+        from config import DATA_DIR
+        path = DATA_DIR / "rollouts_seed0.csv"
+        if not path.exists():
+            self.skipTest("recorded data not found")
+        from features import readable_features
+        df = pd.read_csv(path).head(4000)
+        feature = readable_features(df)["ttc_ahead_s"].values
+        recorded = df["ttc"].clip(upper=99.0).values
+        close = np.isclose(feature, recorded, rtol=0.05, atol=0.2)
+        # The simulator's own value is exact; the feature is rebuilt from the
+        # rounded, clipped observation, so a small share may differ.
+        self.assertGreater(close.mean(), 0.9)
+
+
+class BootstrapTest(unittest.TestCase):
+    def random_episodes(self, seed=0, n=40):
+        rng = np.random.default_rng(seed)
+        parts = []
+        for e in range(n):
+            steps = int(rng.integers(6, 25))
+            ttc = np.where(rng.random(steps) < 0.25, 2.0, INF)
+            parts.append(episode(f"E{e}", ttc, rng.integers(0, 3, steps)))
+        df = pd.concat(parts, ignore_index=True)
+        return df, rng.random(len(df)) < 0.7
+
+    def test_gaps_agree_with_the_main_measures(self):
+        import bootstrap
+        df, match = self.random_episodes()
+        critical = critical_steps(df, 3.0)
+        r = analyze.evaluate(df, match, critical)
+        g = bootstrap.gaps(bootstrap.episode_summaries(df, match, critical))
+        self.assertAlmostEqual(g["gap_chance"], r["event_fid"] - r["event_fid_chance"])
+        self.assertAlmostEqual(g["gap_step"], r["step_fid_in_event"] - r["step_fid_ordinary"])
+        self.assertAlmostEqual(g["gap_matched"],
+                               r["event_fid_on_matched"] - r["ordinary_fid_switch_matched"])
+
+    def test_no_real_difference_gives_an_interval_around_zero(self):
+        import bootstrap
+        # Matches are random and unrelated to events, so there is no true gap.
+        df, match = self.random_episodes(seed=1, n=300)
+        summaries = bootstrap.episode_summaries(df, match, critical_steps(df, 3.0))
+        draws = bootstrap.bootstrap(summaries, 300, seed=0)
+        for gap in ["gap_chance", "gap_step"]:
+            d = bootstrap.describe(bootstrap.gaps(summaries)[gap], draws[gap])
+            self.assertLess(d["ci_low"], 0.0, gap)
+            self.assertGreater(d["ci_high"], 0.0, gap)
+
+    def test_a_real_difference_is_detected(self):
+        import bootstrap
+        df, match = self.random_episodes(seed=2, n=300)
+        critical = critical_steps(df, 3.0)
+        match = np.where(critical, False, match)      # the explainer fails in danger
+        summaries = bootstrap.episode_summaries(df, match, critical)
+        draws = bootstrap.bootstrap(summaries, 300, seed=0)
+        d = bootstrap.describe(bootstrap.gaps(summaries)["gap_step"], draws["gap_step"])
+        self.assertLess(d["ci_high"], 0.0)
+        self.assertEqual(d["p_one_sided"], 0.0)
+
+    def test_same_seed_gives_same_draws(self):
+        import bootstrap
+        df, match = self.random_episodes()
+        summaries = bootstrap.episode_summaries(df, match, critical_steps(df, 3.0))
+        a = bootstrap.bootstrap(summaries, 50, seed=3)["gap_chance"]
+        b = bootstrap.bootstrap(summaries, 50, seed=3)["gap_chance"]
+        np.testing.assert_array_equal(a, b)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,22 @@
+|--- speed_mps <= 20.0
+|   |--- gap_right_m <= 160.1
+|   |   |--- gap_right_m <= 29.4
+|   |   |   |--- class: LANE_LEFT
+|   |   |--- gap_right_m >  29.4
+|   |   |   |--- class: LANE_RIGHT
+|   |--- gap_right_m >  160.1
+|   |   |--- gap_left_m <= 32.0
+|   |   |   |--- class: SLOWER
+|   |   |--- gap_left_m >  32.0
+|   |   |   |--- class: LANE_LEFT
+|--- speed_mps >  20.0
+|   |--- lane_index <= 1.5
+|   |   |--- speed_mps <= 25.0
+|   |   |   |--- class: SLOWER
+|   |   |--- speed_mps >  25.0
+|   |   |   |--- class: LANE_RIGHT
+|   |--- lane_index >  1.5
+|   |   |--- gap_ahead_m <= 39.4
+|   |   |   |--- class: SLOWER
+|   |   |--- gap_ahead_m >  39.4
+|   |   |   |--- class: SLOWER

@@ -71,11 +71,22 @@ def evaluate_seed(seed: int) -> list[dict]:
 
 
 def main():
-    with ProcessPoolExecutor(max_workers=len(SEEDS)) as pool:
-        rows = [row for seed_rows in pool.map(evaluate_seed, SEEDS) for row in seed_rows]
-    if not rows:
+    # Validation is deterministic (fixed seeds, greedy agent), so agents that
+    # were already measured are read back from the saved file, not re-driven.
+    saved_file = RESULTS_DIR / "agent_quality.csv"
+    saved = pd.read_csv(saved_file) if saved_file.exists() else pd.DataFrame()
+    done = set(saved["seed"]) if len(saved) else set()
+    todo = [seed for seed in SEEDS if seed not in done and checkpoints_for(seed)]
+    rows = []
+    if todo:
+        with ProcessPoolExecutor(max_workers=min(len(todo), 5)) as pool:
+            rows = [row for seed_rows in pool.map(evaluate_seed, todo) for row in seed_rows]
+    keep = ["seed", "steps_trained", "density", "crash_rate", "mean_return", "mean_steps"]
+    quality = pd.concat([saved[keep] if len(saved) else saved, pd.DataFrame(rows)],
+                        ignore_index=True)
+    if quality.empty:
         raise SystemExit("No checkpoints found. Run src/train_agent.py first.")
-    quality = pd.DataFrame(rows)
+    print(f"measured now: {todo}; read from the saved file: {sorted(done)}")
 
     # One row per (seed, checkpoint): crash rate at each density and their mean.
     table = (quality.pivot_table(index=["seed", "steps_trained"], columns="density",

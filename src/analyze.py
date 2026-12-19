@@ -30,13 +30,17 @@ from config import (ACTION_NAMES, CV_FOLDS, DATA_DIR, DEFAULT_DEPTH,
                     EVENT_PAD_AFTER, EVENT_RULES, FEATURE_NAMES,
                     MIN_SAMPLES_LEAF, PRECRASH_STEPS, RESULTS_DIR, SEEDS,
                     TEST_FRACTION, TREE_DEPTHS, TTC_THRESHOLD, TTC_THRESHOLDS)
+import bootstrap
 from events import critical_steps, find_events
+from features import READABLE_FEATURES, readable_features
 
 Q_COLS = [f"q{i}" for i in range(5)]
 PREV_COLS = [f"prev_action_{ACTION_NAMES[a]}" for a in range(5)]
-TREE_METHODS = ["tree", "tree_qweighted", "tree_prev_action"]
+TREE_METHODS = ["tree", "tree_readable", "tree_qweighted", "tree_prev_action"]
 METHODS = ["majority"] + TREE_METHODS
-MIN_MATCHED_WINDOWS = 5  # smallest ordinary pool accepted for a switch-matched event
+MIN_MATCHED_WINDOWS = bootstrap.MIN_MATCHED_WINDOWS  # smallest ordinary pool accepted
+BOOTSTRAP_METHODS = ["tree", "tree_readable"]  # tested at the default depth
+BOOTSTRAP_RESAMPLES = 2000
 
 
 # --------------------------------------------------------------------------
@@ -59,7 +63,8 @@ def load_seed(seed: int) -> pd.DataFrame:
     df = pd.read_csv(DATA_DIR / f"rollouts_seed{seed}.csv")
     # One id per episode across densities; the split below is done on this id.
     df["episode_id"] = df["density"] + "_" + df["episode"].astype(str)
-    return add_previous_action(df)
+    df = add_previous_action(df)
+    return pd.concat([df, readable_features(df)], axis=1)
 
 
 def split_by_episode(df: pd.DataFrame, seed: int):
@@ -78,7 +83,11 @@ def split_by_episode(df: pd.DataFrame, seed: int):
 # Explainers
 # --------------------------------------------------------------------------
 def feature_columns(method: str) -> list[str]:
-    return FEATURE_NAMES + PREV_COLS if method == "tree_prev_action" else FEATURE_NAMES
+    if method == "tree_prev_action":
+        return FEATURE_NAMES + PREV_COLS
+    if method == "tree_readable":
+        return READABLE_FEATURES
+    return FEATURE_NAMES
 
 
 def fit_explainer(method: str, depth: int, train: pd.DataFrame, seed: int):
@@ -90,10 +99,12 @@ def fit_explainer(method: str, depth: int, train: pd.DataFrame, seed: int):
         return DummyClassifier(strategy="most_frequent").fit(X, y)
     tree = DecisionTreeClassifier(max_depth=depth, min_samples_leaf=MIN_SAMPLES_LEAF,
                                   random_state=seed)
-    if method in ("tree", "tree_prev_action"):
+    if method in ("tree", "tree_prev_action", "tree_readable"):
         # Plain CART tree: every recorded step counts equally.
         # "tree_prev_action" additionally sees the agent's previous action,
         # which gives the explainer one step of memory.
+        # "tree_readable" sees the observation restated as gaps, closing
+        # speeds and time-to-collision per lane (features.py).
         return tree.fit(X, y)
     if method == "tree_qweighted":
         # VIPER-style weighting (Bastani et al., 2018), without its DAgger loop:
@@ -285,10 +296,19 @@ def run_seed(seed: int):
         failed_df["action"] = failed_df["action"].map(ACTION_NAMES)
         failed_df["tree_action"] = failed_df["tree_action"].map(ACTION_NAMES)
 
-    # A small readable tree, to show what the explanation looks like.
+    # Small trees, to show what the explanation looks like: one on the raw
+    # observation and one on the readable features.
     small = fit_explainer("tree", 3, train, seed)
     rules = export_text(small, feature_names=FEATURE_NAMES,
                         class_names=[ACTION_NAMES[c] for c in small.classes_])
+    small = fit_explainer("tree_readable", 3, train, seed)
+    readable_rules = export_text(small, feature_names=READABLE_FEATURES, decimals=1,
+                                 class_names=[ACTION_NAMES[c] for c in small.classes_])
+
+    # Per-episode summaries for the bootstrap test (default depth and rule).
+    critical = critical_steps(test, TTC_THRESHOLD, "ttc")
+    summaries = {m: bootstrap.episode_summaries(test, test_match[(m, DEFAULT_DEPTH)], critical)
+                 for m in BOOTSTRAP_METHODS}
 
     # Facts about the agent's driving in the recorded data, for the report.
     episodes = (df.groupby(["density", "episode_id"])
@@ -302,7 +322,33 @@ def run_seed(seed: int):
     print(f"seed {seed}: {len(df)} steps, {len(episodes)} episodes, "
           f"crash rate {episodes['crashed'].mean():.1%}, cv-chosen depth {best_depth}")
     print("  action shares:", shares)
-    return rows, failed_df, rules, depth_rows, driving
+    return {"rows": rows, "failed": failed_df, "rules": rules,
+            "readable_rules": readable_rules, "depth_rows": depth_rows,
+            "driving": driving, "summaries": summaries}
+
+
+def bootstrap_table(summaries_by_seed: dict) -> pd.DataFrame:
+    """Confidence intervals and p-values for the gaps, per agent and pooled.
+
+    The pooled row averages the gap over agents; each resample redraws the
+    episodes of every agent independently.
+    """
+    rows = []
+    for method in BOOTSTRAP_METHODS:
+        draws_by_seed = {}
+        for seed, summaries in summaries_by_seed.items():
+            observed = bootstrap.gaps(summaries[method])
+            draws = bootstrap.bootstrap(summaries[method], BOOTSTRAP_RESAMPLES, seed)
+            draws_by_seed[seed] = (observed, draws)
+            for gap in bootstrap.GAPS:
+                rows.append({"method": method, "agent": str(seed), "measure": gap,
+                             **bootstrap.describe(observed[gap], draws[gap])})
+        for gap in bootstrap.GAPS:
+            observed = np.nanmean([o[gap] for o, _ in draws_by_seed.values()])
+            pooled = np.nanmean(np.stack([d[gap] for _, d in draws_by_seed.values()]), axis=0)
+            rows.append({"method": method, "agent": "all (mean)", "measure": gap,
+                         **bootstrap.describe(observed, pooled)})
+    return pd.DataFrame(rows)
 
 
 def seeds_to_analyse() -> list[int]:
@@ -322,22 +368,26 @@ def seeds_to_analyse() -> list[int]:
 
 def main():
     RESULTS_DIR.mkdir(exist_ok=True)
-    all_rows, all_failed, all_depth, all_driving = [], [], [], []
+    all_rows, all_failed, all_depth, all_driving, all_summaries = [], [], [], [], {}
     for seed in seeds_to_analyse():
         if not (DATA_DIR / f"rollouts_seed{seed}.csv").exists():
             print(f"seed {seed}: no data file, skipped")
             continue
-        rows, failed, rules, depth_rows, driving = run_seed(seed)
-        all_rows += rows
-        all_failed.append(failed)
-        all_depth += depth_rows
-        all_driving.append(driving)
-        (RESULTS_DIR / f"tree_rules_depth3_seed{seed}.txt").write_text(rules)
+        out = run_seed(seed)
+        all_rows += out["rows"]
+        all_failed.append(out["failed"])
+        all_depth += out["depth_rows"]
+        all_driving.append(out["driving"])
+        all_summaries[seed] = out["summaries"]
+        (RESULTS_DIR / f"tree_rules_depth3_seed{seed}.txt").write_text(out["rules"])
+        (RESULTS_DIR / f"tree_rules_readable_depth3_seed{seed}.txt").write_text(out["readable_rules"])
 
     if not all_rows:
         raise SystemExit("No data files found. Run src/collect_data.py first.")
     results = pd.DataFrame(all_rows)
     results.to_csv(RESULTS_DIR / "metrics_per_seed.csv", index=False)
+    tests = bootstrap_table(all_summaries)
+    tests.to_csv(RESULTS_DIR / "bootstrap_gaps.csv", index=False)
     pd.concat(all_failed).to_csv(RESULTS_DIR / "failed_events.csv", index=False)
     pd.DataFrame(all_depth).to_csv(RESULTS_DIR / "depth_selection.csv", index=False)
     pd.concat(all_driving).to_csv(RESULTS_DIR / "agent_driving_stats.csv", index=False)
@@ -358,6 +408,9 @@ def main():
     for experiment in ["depth", "tau", "density", "rule"]:
         print(f"\n=== {experiment} ablation (mean over seeds) ===")
         print(summary[summary["experiment"] == experiment][show].round(3).to_string(index=False))
+    print(f"\n=== bootstrap test of the gaps (depth {DEFAULT_DEPTH}, "
+          f"{BOOTSTRAP_RESAMPLES} episode resamples; negative gap = worse in events) ===")
+    print(tests.round(3).to_string(index=False))
     print(f"\nresults written to {RESULTS_DIR}")
 
 

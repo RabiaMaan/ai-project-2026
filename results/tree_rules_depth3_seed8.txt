@@ -1,0 +1,22 @@
+|--- veh2_x <= 0.14
+|   |--- veh1_y <= 0.37
+|   |   |--- veh2_y <= -0.37
+|   |   |   |--- class: SLOWER
+|   |   |--- veh2_y >  -0.37
+|   |   |   |--- class: SLOWER
+|   |--- veh1_y >  0.37
+|   |   |--- veh3_x <= 0.13
+|   |   |   |--- class: SLOWER
+|   |   |--- veh3_x >  0.13
+|   |   |   |--- class: IDLE
+|--- veh2_x >  0.14
+|   |--- veh2_vx <= -0.01
+|   |   |--- veh3_x <= 0.29
+|   |   |   |--- class: SLOWER
+|   |   |--- veh3_x >  0.29
+|   |   |   |--- class: FASTER
+|   |--- veh2_vx >  -0.01
+|   |   |--- veh1_x <= 0.11
+|   |   |   |--- class: IDLE
+|   |   |--- veh1_x >  0.11
+|   |   |   |--- class: IDLE

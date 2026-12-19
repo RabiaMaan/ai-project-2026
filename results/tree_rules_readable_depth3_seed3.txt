@@ -1,0 +1,22 @@
+|--- ttc_right_s <= 10.0
+|   |--- closing_ahead_mps <= -0.6
+|   |   |--- gap_ahead_m <= 64.7
+|   |   |   |--- class: SLOWER
+|   |   |--- gap_ahead_m >  64.7
+|   |   |   |--- class: IDLE
+|   |--- closing_ahead_mps >  -0.6
+|   |   |--- speed_mps <= 20.7
+|   |   |   |--- class: SLOWER
+|   |   |--- speed_mps >  20.7
+|   |   |   |--- class: SLOWER
+|--- ttc_right_s >  10.0
+|   |--- speed_mps <= 20.0
+|   |   |--- right_lane_exists <= 0.5
+|   |   |   |--- class: LANE_LEFT
+|   |   |--- right_lane_exists >  0.5
+|   |   |   |--- class: LANE_RIGHT
+|   |--- speed_mps >  20.0
+|   |   |--- gap_ahead_m <= 31.5
+|   |   |   |--- class: SLOWER
+|   |   |--- gap_ahead_m >  31.5
+|   |   |   |--- class: LANE_RIGHT

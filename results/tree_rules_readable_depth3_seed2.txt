@@ -1,0 +1,22 @@
+|--- right_alongside <= 0.5
+|   |--- gap_right_m <= 21.5
+|   |   |--- ttc_right_s <= 1.4
+|   |   |   |--- class: SLOWER
+|   |   |--- ttc_right_s >  1.4
+|   |   |   |--- class: IDLE
+|   |--- gap_right_m >  21.5
+|   |   |--- closing_left_mps <= 1.8
+|   |   |   |--- class: LANE_RIGHT
+|   |   |--- closing_left_mps >  1.8
+|   |   |   |--- class: LANE_RIGHT
+|--- right_alongside >  0.5
+|   |--- gap_left_m <= 11.7
+|   |   |--- closing_left_mps <= -0.5
+|   |   |   |--- class: SLOWER
+|   |   |--- closing_left_mps >  -0.5
+|   |   |   |--- class: SLOWER
+|   |--- gap_left_m >  11.7
+|   |   |--- left_alongside <= 0.5
+|   |   |   |--- class: SLOWER
+|   |   |--- left_alongside >  0.5
+|   |   |   |--- class: SLOWER

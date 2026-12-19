@@ -11,10 +11,11 @@ DATA_DIR = ROOT / "data"
 RESULTS_DIR = ROOT / "results"
 
 # --- Reproducibility -------------------------------------------------------
-# Five independently trained agents. Results are reported as mean +/- std
-# over the agents that pass the quality bar below, so a finding cannot be an
-# accident of one lucky training run.
-SEEDS = [0, 1, 2, 3, 4]
+# Ten independently trained agents (seeds 5-9 were added on 19 December to
+# strengthen the evidence; same code and settings as seeds 0-4). Results are
+# reported as mean +/- std over the agents that pass the quality bar below,
+# so a finding cannot be an accident of one lucky training run.
+SEEDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 # --- Simulator -------------------------------------------------------------
 # "highway-fast-v0" is highway-env's faster variant of the highway task
